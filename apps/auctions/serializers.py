@@ -478,8 +478,14 @@ class AuctionCreateSerializer(serializers.ModelSerializer):
                         }
                     )
 
-                if validated_data["mode"] == Auction.Mode.CLOSED and not is_draft:
-                    validate_lot_compatibility(properties)
+                # === LOT COMPATIBILITY VALIDATION — DISABLED ===
+                # Раскомментить блок ниже чтобы вернуть проверку совместимости
+                # объектов в закрытом лоте по полям project / area / rooms /
+                # property_class / delivery_date (см. POOL_MATCH_FIELDS в
+                # apps/properties/services/compatibility.py).
+                #
+                # if validated_data["mode"] == Auction.Mode.CLOSED and not is_draft:
+                #     validate_lot_compatibility(properties)
 
                 if not is_draft:
                     busy_property_ids = set(
