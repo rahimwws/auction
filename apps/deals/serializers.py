@@ -78,6 +78,12 @@ class DealListSerializer(serializers.ModelSerializer):
             "broker_commission_amount",
             "platform_commission_rate",
             "platform_commission_amount",
+            # Surfaced in list view so the broker's deal card can show
+            # the rejection reason after admin / developer rejected the
+            # previous submission and the deal returned to
+            # pending_documents for re-upload.
+            "admin_rejection_reason",
+            "developer_rejection_reason",
             "created_at",
             "updated_at",
         ]
@@ -157,12 +163,12 @@ class DealDetailSerializer(DealListSerializer):
     )
 
     class Meta(DealListSerializer.Meta):
+        # admin/developer_rejection_reason are now in the parent list serializer
+        # — don't duplicate them here.
         fields = DealListSerializer.Meta.fields + [
             "ddu_document",
             "payment_proof_document",
             "broker_comment",
-            "admin_rejection_reason",
-            "developer_rejection_reason",
             "commission_rate",
             "property_price",
             "logs",
