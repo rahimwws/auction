@@ -27,8 +27,12 @@ class AuctionCancelView(generics.DestroyAPIView):
 
     def perform_destroy(self, instance: Auction) -> None:
         with transaction.atomic():
+            # Lock only the Auction row itself. `select_for_update()` without
+            # `of=` would also try to lock real_property (nullable FK → LEFT
+            # JOIN) which Postgres rejects with NotSupportedError. Same fix
+            # as in 3a31cee.
             auction = (
-                Auction.objects.select_for_update()
+                Auction.objects.select_for_update(of=("self",))
                 .select_related("owner", "real_property")
                 .prefetch_related("properties")
                 .get(pk=instance.pk)
