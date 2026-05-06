@@ -84,6 +84,11 @@ class DealListSerializer(serializers.ModelSerializer):
             # pending_documents for re-upload.
             "admin_rejection_reason",
             "developer_rejection_reason",
+            # Broker's free-form note attached to the submission. Admin
+            # and developer views render it as context (e.g. "ДДУ
+            # передан вне платформы — номер ХХ"); without exposing it
+            # in the list response, those blocks stayed empty.
+            "broker_comment",
             "created_at",
             "updated_at",
         ]
@@ -163,12 +168,11 @@ class DealDetailSerializer(DealListSerializer):
     )
 
     class Meta(DealListSerializer.Meta):
-        # admin/developer_rejection_reason are now in the parent list serializer
-        # — don't duplicate them here.
+        # admin/developer_rejection_reason and broker_comment are now in
+        # the parent list serializer — don't duplicate them here.
         fields = DealListSerializer.Meta.fields + [
             "ddu_document",
             "payment_proof_document",
-            "broker_comment",
             "commission_rate",
             "property_price",
             "logs",
