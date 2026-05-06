@@ -689,9 +689,14 @@ class UserDocumentDownloadView(APIView):
             doc = UserDocument.objects.select_related("user").get(id=document_id)
         except UserDocument.DoesNotExist:
             raise Http404
-        # Token's uid must own the document
+        # Allow: the document owner, or any admin / staff user (for moderation).
         if doc.user_id != uid:
-            raise Http404
+            try:
+                u = User.objects.only("id", "role", "is_staff").get(id=uid)
+            except User.DoesNotExist:
+                raise Http404
+            if not (u.is_staff or u.role == User.Roles.ADMIN):
+                raise Http404
         return _streaming_response(doc.document, filename=doc.filename)
 
 
