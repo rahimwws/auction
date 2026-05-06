@@ -44,13 +44,15 @@ from .services.compatibility import (
 
 OPEN_AUCTIONS_PREFETCH = Prefetch(
     "open_auctions",
-    queryset=Auction.objects.only("id", "real_property_id", "status"),
+    queryset=Auction.objects.only(
+        "id", "real_property_id", "status", "show_price_to_brokers"
+    ),
     to_attr="prefetched_open_auctions",
 )
 
 LOT_AUCTIONS_PREFETCH = Prefetch(
     "lot_auctions",
-    queryset=Auction.objects.only("id", "status"),
+    queryset=Auction.objects.only("id", "status", "show_price_to_brokers"),
     to_attr="prefetched_lot_auctions",
 )
 
