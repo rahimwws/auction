@@ -493,28 +493,44 @@ def notify_developer_rejected(*, deal, reason: str) -> None:
 
 
 def notify_payments_created(*, deal) -> None:
-    payments = list(deal.payments.all())
-    total = sum((payment.amount for payment in payments), Decimal("0.00"))
-    dev_amount = sum(
-        (
-            payment.amount
-            for payment in payments
-            if payment.type == "developer_commission"
-        ),
-        Decimal("0.00"),
-    )
-    platform_amount = sum(
-        (
-            payment.amount
-            for payment in payments
-            if payment.type == "platform_commission"
-        ),
-        Decimal("0.00"),
-    )
+    # Source of truth is DealSettlement (transit-settlement flow). The old
+    # `deal.payments` reverse relation belongs to the deprecated `Payment`
+    # model and is empty in the current flow — using it produced
+    # "Комиссия к выплате: 0.00" notifications even when the actual
+    # settlement amounts were thousands of roubles.
+    settlement = getattr(deal, "settlement", None)
+    if settlement is None:
+        # Settlement creation failed or hasn't run yet — fall back to
+        # computing directly from the deal so the notification is at
+        # least correct, just without the dedupe key on the settlement.
+        from decimal import Decimal as _D
+
+        broker_rate_pct = (
+            getattr(deal.real_property, "commission_rate", None) or _D("0.00")
+        )
+        platform_rate_pct = _D(
+            str(getattr(settings, "PLATFORM_COMMISSION_RATE", _D("0.40")))
+        )
+        broker_amount_raw = (deal.amount * broker_rate_pct / 100).quantize(
+            _D("0.01")
+        )
+        platform_amount_raw = (deal.amount * platform_rate_pct / 100).quantize(
+            _D("0.01")
+        )
+        total_raw = (broker_amount_raw + platform_amount_raw).quantize(_D("0.01"))
+        # `dev_amount` keeps the old semantic — what the developer pays
+        # the broker (via platform), i.e. broker's commission portion.
+        dev_amount = broker_amount_raw
+        platform_amount = platform_amount_raw
+        total = total_raw
+        broker_rate = broker_rate_pct
+    else:
+        dev_amount = settlement.broker_amount
+        platform_amount = settlement.platform_amount
+        total = settlement.total_from_developer
+        broker_rate = settlement.broker_rate
+
     address = getattr(deal.real_property, "address", f"#{deal.real_property_id}")
-    broker_rate = getattr(deal.real_property, "commission_rate", None) or Decimal(
-        "0.00"
-    )
 
     create_notification(
         user=deal.broker,
