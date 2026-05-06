@@ -72,12 +72,51 @@ class PropertyListSerializer(serializers.ModelSerializer):
             user and user.is_authenticated and getattr(user, "is_broker", False)
         )
 
+    def _has_live_price_private_auction(self, instance) -> bool:
+        """
+        True when the property is referenced by a currently-running auction
+        (scheduled or active) that the developer marked as price-private.
+
+        Without this cascade the per-property catalog leaks the price the
+        developer just hid on the auction page: the broker simply opens the
+        property card and reads the very number the auction was hiding. Once
+        the auction ends or is cancelled, the price reappears automatically.
+        """
+        live = {Auction.Status.SCHEDULED, Auction.Status.ACTIVE}
+
+        # Prefer prefetched lists when the view supplied them — avoids N+1.
+        for attr in ("prefetched_open_auctions", "prefetched_lot_auctions"):
+            cached = getattr(instance, attr, None)
+            if cached is not None:
+                if any(
+                    a.status in live and a.show_price_to_brokers is False
+                    for a in cached
+                ):
+                    return True
+                continue
+            # Fallback to a query if the view forgot to prefetch.
+            related_manager = getattr(
+                instance,
+                "open_auctions" if attr == "prefetched_open_auctions" else "lot_auctions",
+            )
+            if related_manager.filter(
+                status__in=live, show_price_to_brokers=False
+            ).exists():
+                return True
+        return False
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        # Hide price from brokers when the developer marked the property
-        # as price-private. The flag also lives on the auction; the auction
-        # serializer applies its own redaction independently.
-        if instance.show_price_to_brokers is False and self._is_broker_request():
+        # Hide price from brokers in two cases:
+        #   1) the property itself is marked price-private (manual override
+        #      on the developer side);
+        #   2) the property is in a live auction whose developer hid the
+        #      starting/current price — without this the catalog would leak
+        #      the very number the auction was redacting.
+        if self._is_broker_request() and (
+            instance.show_price_to_brokers is False
+            or self._has_live_price_private_auction(instance)
+        ):
             data["price"] = None
         return data
 

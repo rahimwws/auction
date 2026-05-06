@@ -841,3 +841,108 @@ class MyAvailablePropertiesAPITests(BasePropertyTestCase):
         )
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("property_class", resp.data)
+
+
+class PropertyPriceVisibilityTests(BasePropertyTestCase):
+    """
+    Brokers must NOT see the property price in the catalog while a developer
+    has a live (scheduled / active) auction with `show_price_to_brokers=False`
+    on it — otherwise the auction-level redaction is meaningless: the broker
+    just clicks into the property card and reads the price.
+    """
+
+    def _create_open_auction(
+        self,
+        owner,
+        prop,
+        *,
+        status_val=Auction.Status.SCHEDULED,
+        show_price=True,
+    ):
+        now = timezone.now()
+        return Auction.objects.create(
+            real_property=prop,
+            owner=owner,
+            mode=Auction.Mode.OPEN,
+            min_price=prop.price,
+            min_bid_increment=Decimal("100.00"),
+            start_date=now + timedelta(days=1),
+            end_date=now + timedelta(days=2),
+            status=status_val,
+            show_price_to_brokers=show_price,
+        )
+
+    def test_broker_sees_price_when_no_live_private_auction(self):
+        prop = self._create_property(self.dev1, address="Visible Price")
+        self._create_open_auction(self.dev1, prop, show_price=True)
+
+        self.client.force_authenticate(user=self.broker)
+        resp = self.client.get(f"{BASE}{prop.id}/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(resp.data["price"]), prop.price)
+
+    def test_broker_price_hidden_when_scheduled_private_auction_exists(self):
+        prop = self._create_property(self.dev1, address="Hidden Price Scheduled")
+        self._create_open_auction(
+            self.dev1,
+            prop,
+            status_val=Auction.Status.SCHEDULED,
+            show_price=False,
+        )
+
+        self.client.force_authenticate(user=self.broker)
+        resp = self.client.get(f"{BASE}{prop.id}/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIsNone(resp.data["price"])
+
+    def test_broker_price_hidden_when_active_private_auction_exists(self):
+        prop = self._create_property(self.dev1, address="Hidden Price Active")
+        a = self._create_open_auction(self.dev1, prop, show_price=False)
+        # bypass model clean by just flipping status — the catalog
+        # serializer doesn't care how the auction got to ACTIVE.
+        a.status = Auction.Status.ACTIVE
+        a.save(update_fields=["status"])
+
+        self.client.force_authenticate(user=self.broker)
+        resp = self.client.get(f"{BASE}{prop.id}/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIsNone(resp.data["price"])
+
+    def test_broker_price_returns_after_auction_finished(self):
+        prop = self._create_property(self.dev1, address="Price After Finish")
+        a = self._create_open_auction(self.dev1, prop, show_price=False)
+        a.status = Auction.Status.FINISHED
+        a.save(update_fields=["status"])
+
+        self.client.force_authenticate(user=self.broker)
+        resp = self.client.get(f"{BASE}{prop.id}/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        # Auction is concluded — price secret no longer matters, broker
+        # can see the catalog number again.
+        self.assertEqual(Decimal(resp.data["price"]), prop.price)
+
+    def test_developer_always_sees_own_price(self):
+        prop = self._create_property(self.dev1, address="Owner Sees Price")
+        self._create_open_auction(self.dev1, prop, show_price=False)
+
+        self.client.force_authenticate(user=self.dev1)
+        resp = self.client.get(f"{BASE}{prop.id}/")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(resp.data["price"]), prop.price)
+
+    def test_broker_catalog_list_hides_price_for_private_auction(self):
+        prop_visible = self._create_property(self.dev1, address="List Visible")
+        self._create_open_auction(self.dev1, prop_visible, show_price=True)
+
+        prop_hidden = self._create_property(self.dev2, address="List Hidden")
+        self._create_open_auction(self.dev2, prop_hidden, show_price=False)
+
+        self.client.force_authenticate(user=self.broker)
+        resp = self.client.get(BASE)
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+
+        by_id = {row["id"]: row for row in resp.data["results"]}
+        self.assertEqual(
+            Decimal(by_id[prop_visible.id]["price"]), prop_visible.price
+        )
+        self.assertIsNone(by_id[prop_hidden.id]["price"])
