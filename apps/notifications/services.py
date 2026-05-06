@@ -442,22 +442,29 @@ def notify_developer_confirmed(*, deal) -> None:
         dedupe_key=f"notif:developer_confirmed:broker:{deal.id}",
     )
 
-    company_name = _display_developer(deal.developer)
-    for admin in _admins_queryset():
-        create_notification(
-            user=admin,
-            category=Notification.Category.DEAL,
-            event_type=NotificationEvent.DEVELOPER_CONFIRMED,
-            message=f"Девелопер {company_name} подтвердил сделку по {address}. Оформите выплату",
-            deal=deal,
-            real_property=deal.real_property,
-            data={
-                "deal_id": deal.id,
-                "property_id": deal.real_property_id,
-                "developer_id": deal.developer_id,
-            },
-            dedupe_key=f"notif:developer_confirmed:admin:{deal.id}:admin:{admin.id}",
-        )
+    # Admins used to get "Оформите выплату" here, but settlements are now
+    # created automatically by `create_settlement_for_deal`. The "Оформите"
+    # framing was misleading — there's nothing to do. Admins still see
+    # closed deals in the daily digest (`send_admin_daily_deals_summary`)
+    # and on the /deals admin tab. To restore per-deal admin pings, paste
+    # back the loop below.
+    #
+    # company_name = _display_developer(deal.developer)
+    # for admin in _admins_queryset():
+    #     create_notification(
+    #         user=admin,
+    #         category=Notification.Category.DEAL,
+    #         event_type=NotificationEvent.DEVELOPER_CONFIRMED,
+    #         message=f"Девелопер {company_name} подтвердил сделку по {address}",
+    #         deal=deal,
+    #         real_property=deal.real_property,
+    #         data={
+    #             "deal_id": deal.id,
+    #             "property_id": deal.real_property_id,
+    #             "developer_id": deal.developer_id,
+    #         },
+    #         dedupe_key=f"notif:developer_confirmed:admin:{deal.id}:admin:{admin.id}",
+    #     )
 
 
 def notify_developer_rejected(*, deal, reason: str) -> None:
