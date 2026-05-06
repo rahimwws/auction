@@ -66,7 +66,12 @@ class TestAuctionTasks(TestCase, AuctionTestMixin):
         broadcast_mock.assert_called()
 
     @patch("auctions.tasks.broadcast_auction_status")
-    def test_finish_closed_no_bids_no_winner(self, broadcast_mock):
+    def test_finish_closed_no_bids_marks_failed_and_detaches_lot(
+        self, broadcast_mock
+    ):
+        # Closed auction whose end_date passed with zero sealed bids is
+        # FAILED (not FINISHED) and the lot's properties are detached so
+        # the developer can re-list them. Behavior introduced in PR #16.
         now = timezone.now()
         auc = self.create_auction(
             owner=self.dev1,
@@ -76,11 +81,16 @@ class TestAuctionTasks(TestCase, AuctionTestMixin):
             start=now - timedelta(hours=2),
             end=now - timedelta(minutes=1),
         )
+        # Closed auction lots are M2M — make sure there's something to
+        # detach so the assertion below is meaningful.
+        auc.properties.add(self.prop1)
+        self.assertEqual(auc.properties.count(), 1)
 
         finish_auction.run(auc.id)
         auc.refresh_from_db()
-        self.assertEqual(auc.status, Auction.Status.FINISHED)
+        self.assertEqual(auc.status, Auction.Status.FAILED)
         self.assertIsNone(auc.winner_bid_id)
+        self.assertEqual(auc.properties.count(), 0)
 
     @patch("auctions.tasks.broadcast_auction_status")
     def test_finish_closed_autopicks_highest_bid(self, broadcast_mock):
