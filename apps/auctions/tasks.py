@@ -105,9 +105,20 @@ def _finalize_auction(auction: Auction) -> None:
         ).count()
 
     if bids_count == 0:
+        # Notify BEFORE detaching the lot so the message still has the
+        # property's address.
+        notify_auction_failed_no_bids(auction=auction)
+
         auction.status = Auction.Status.FAILED
         auction.save(update_fields=["status", "updated_at"])
-        notify_auction_failed_no_bids(auction=auction)
+        # Detach lot members so the developer's UI no longer ties closed
+        # objects to a dead auction. We can't null `real_property` for
+        # OPEN mode — DB constraint `auc_open_requires_increment_and_property`
+        # forbids it — but FAILED is already excluded from
+        # BLOCKING_AUCTION_STATUSES, so the open-mode property is treated
+        # as available for re-listing without a model-level change.
+        if auction.mode == Auction.Mode.CLOSED:
+            auction.properties.clear()
         broadcast_auction_status(
             auction_id=auction.id,
             payload={
