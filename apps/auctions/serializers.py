@@ -191,6 +191,14 @@ class AuctionListSerializer(serializers.ModelSerializer):
         data["winner_bid"] = None
 
     def _hide_prices_for_broker(self, obj: Auction, data: dict) -> None:
+        # `show_price_to_brokers=False` means the developer doesn't want
+        # brokers to see the property's *listing* price (so they don't
+        # anchor to the sticker). It does NOT mean hiding the auction's
+        # min_price / current_price — those are bid mechanics the broker
+        # needs to know what to enter (otherwise the bid form shows
+        # "Минимум: 0 ₽"). `lot_total_price` is derived from property
+        # prices, so it stays hidden along with them.
+        #
         # show_price_to_brokers may default to True; only hide when it is
         # explicitly False. None/missing → reveal.
         if obj.show_price_to_brokers is not False:
@@ -198,8 +206,6 @@ class AuctionListSerializer(serializers.ModelSerializer):
         if not self._is_broker_request():
             return
 
-        data["min_price"] = None
-        data["current_price"] = None
         data["lot_total_price"] = None
         properties = data.get("properties") or []
         for prop in properties:
