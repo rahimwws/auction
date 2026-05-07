@@ -45,20 +45,18 @@ def _auction_base_queryset():
 
 def _hide_drafts_from_strangers(qs, user):
     """
-    Drafts are private to their owner and to admins. Anyone else asking
-    the public/broker views should not see them.
+    Drafts are private to their owner. Even admins do not see other
+    developers' drafts — admin moderation/oversight only starts once
+    the auction is published (scheduled, active, finished, etc.).
+    Per spec the admin auctions list contains everything EXCEPT drafts.
     """
     from django.db.models import Q
 
     if not user or not getattr(user, "is_authenticated", False):
         return qs.exclude(status=Auction.Status.DRAFT)
-    is_admin = bool(
-        getattr(user, "is_staff", False)
-        or getattr(user, "is_superuser", False)
-        or getattr(user, "is_admin", False)
-    )
-    if is_admin:
-        return qs
+    # Authenticated user: see own drafts + everyone's non-drafts.
+    # An admin is not the owner of a developer's draft, so this
+    # correctly hides foreign drafts from admins too.
     return qs.filter(
         ~Q(status=Auction.Status.DRAFT) | Q(owner=user)
     )
