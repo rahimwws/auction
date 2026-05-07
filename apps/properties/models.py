@@ -27,22 +27,26 @@ class Property(models.Model):
         LAND = "land", _("Land")
 
     class PropertyClasses(models.TextChoices):
-        # economy is kept as a legacy value for already-published rows,
-        # but is intentionally excluded from FormChoices below so that
-        # new properties can only be created with one of the active
-        # classes.
+        # All five values are kept on the model so any historical row
+        # remains readable. The form-facing list below is the
+        # authoritative set of options exposed to developers; ELITE is
+        # kept here as a legacy value (rows created before the spec was
+        # tightened).
         ECONOMY = "economy", _("Economy")
         COMFORT = "comfort", _("Comfort")
         BUSINESS = "business", _("Business")
         PREMIUM = "premium", _("Premium")
         ELITE = "elite", _("Elite")
 
-    # Choices exposed on the create/update form.
+    # Per spec the create/update form exposes
+    # economy / comfort / business / premium. ELITE is intentionally
+    # absent — it stays as a legacy value on the model for already-saved
+    # rows but is not selectable for new submissions.
     PROPERTY_CLASS_FORM_CHOICES = [
+        (PropertyClasses.ECONOMY, _("Economy")),
         (PropertyClasses.COMFORT, _("Comfort")),
         (PropertyClasses.BUSINESS, _("Business")),
         (PropertyClasses.PREMIUM, _("Premium")),
-        (PropertyClasses.ELITE, _("Elite")),
     ]
 
     class CommercialSubtypes(models.TextChoices):
