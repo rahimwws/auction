@@ -46,10 +46,12 @@ class Property(models.Model):
     ]
 
     class CommercialSubtypes(models.TextChoices):
+        # Per spec the only valid commercial subtypes are retail and office.
+        # Legacy values (warehouse, other) were a temporary expansion and
+        # are removed by migration 0017_collapse_commercial_subtypes —
+        # any old rows are coerced to RETAIL there.
         RETAIL = "retail", _("Retail")
         OFFICE = "office", _("Office")
-        WAREHOUSE = "warehouse", _("Warehouse")
-        OTHER = "other", _("Other")
 
     class PropertyStatuses(models.TextChoices):
         DRAFT = "draft", _("Draft")
