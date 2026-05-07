@@ -203,3 +203,74 @@ class TestAuctionsFilters(APITestCase, AuctionTestMixin):
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         ids = [row["id"] for row in resp.data["results"]]
         self.assertTrue(ids.index(a1.id) < ids.index(a2.id))
+
+
+class TestAuctionsDraftVisibility(APITestCase, AuctionTestMixin):
+    """
+    Drafts are private to their owner. Per spec the admin auctions list
+    contains everything except drafts; brokers and anonymous users
+    similarly never see foreign drafts. The owning developer is the
+    only role that can see their own draft on /auctions/.
+    """
+
+    def setUp(self):
+        self.create_users()
+        prop_dev1_draft = self.create_property(self.dev1, address="Dev1 Draft")
+        prop_dev2_active = self.create_property(self.dev2, address="Dev2 Active")
+        now = timezone.now()
+
+        self.draft = self.create_auction(
+            owner=self.dev1,
+            prop=prop_dev1_draft,
+            mode=Auction.Mode.OPEN,
+            status_val=Auction.Status.DRAFT,
+            start=now + timedelta(hours=2),
+            end=now + timedelta(days=1),
+        )
+        self.active = self.create_auction(
+            owner=self.dev2,
+            prop=prop_dev2_active,
+            mode=Auction.Mode.OPEN,
+            status_val=Auction.Status.ACTIVE,
+            start=now - timedelta(minutes=1),
+            end=now + timedelta(hours=1),
+        )
+
+    def _ids(self, resp) -> list[int]:
+        return [row["id"] for row in resp.data["results"]]
+
+    def test_admin_does_not_see_foreign_drafts(self):
+        # Regression: previously _hide_drafts_from_strangers returned the
+        # queryset unchanged for admins, leaking dev1's draft into the
+        # admin /auctions catalog. Per spec admin list excludes drafts.
+        self.client.force_authenticate(user=self.admin)
+        resp = self.client.get(self.BASE, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        ids = self._ids(resp)
+        self.assertIn(self.active.id, ids)
+        self.assertNotIn(self.draft.id, ids)
+
+    def test_anonymous_does_not_see_drafts(self):
+        resp = self.client.get(self.BASE, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        ids = self._ids(resp)
+        self.assertIn(self.active.id, ids)
+        self.assertNotIn(self.draft.id, ids)
+
+    def test_other_developer_does_not_see_foreign_drafts(self):
+        self.client.force_authenticate(user=self.dev2)
+        resp = self.client.get(self.BASE, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        ids = self._ids(resp)
+        self.assertIn(self.active.id, ids)
+        self.assertNotIn(self.draft.id, ids)
+
+    def test_owner_developer_sees_own_draft_in_public_list(self):
+        # The /auctions/ catalog still lets the developer self-check
+        # their drafts (their own /auctions/my/ list also includes them).
+        self.client.force_authenticate(user=self.dev1)
+        resp = self.client.get(self.BASE, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        ids = self._ids(resp)
+        self.assertIn(self.draft.id, ids)
+        self.assertIn(self.active.id, ids)
