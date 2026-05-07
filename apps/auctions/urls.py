@@ -7,6 +7,7 @@ from .views.auctions import (
     MyAuctionListView,
 )
 from .views.cancel import AuctionCancelView
+from .views.publish import AuctionPublishView
 from .views.closed_bids import (
     ClosedBidCreateView,
     ClosedBidsListForOwnerAdminView,
@@ -37,6 +38,7 @@ urlpatterns = [
     ),
     path("<int:pk>/", AuctionDetailView.as_view(), name="auction-detail"),
     path("<int:pk>/cancel/", AuctionCancelView.as_view(), name="auction-cancel"),
+    path("<int:pk>/publish/", AuctionPublishView.as_view(), name="auction-publish"),
     path("<int:pk>/join/", AuctionJoinView.as_view(), name="auction-join"),
     path(
         "<int:pk>/participants/",
